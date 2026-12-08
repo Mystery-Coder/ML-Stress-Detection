@@ -1,0 +1,4 @@
+{
+  "emotion": ["angry", "calm", "disgust", "fearful", "happy", "neutral", "sad", "surprised"],
+  "depression": ["high", "low", "med"]
+}

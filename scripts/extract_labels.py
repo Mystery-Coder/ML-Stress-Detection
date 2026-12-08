@@ -1,4 +1,4 @@
-"""Read Model/lb-emotion.sav and Model/lb-depression.sav into src/lib/inference/labels.json.
+"""Read Model/lb-emotion.sav and Model/lb-depression.sav into lib/inference/labels.json.
 
 Label order is sklearn LabelEncoder.classes_ (model index order). Depression must
 contain 'med' and must not contain 'mid'.
@@ -11,7 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MODEL_DIR = ROOT / "Model"
-OUT = ROOT / "src" / "lib" / "inference" / "labels.json"
+OUT = ROOT / "lib" / "inference" / "labels.json"
 
 
 def load_classes(path: Path) -> list[str]:

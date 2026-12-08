@@ -1,5 +1,5 @@
 /**
- * Compare src/lib/inference/mfcc.ts to the librosa reference from parity_test.py.
+ * Compare lib/inference/mfcc.ts to the librosa reference from parity_test.py.
  *
  *   python scripts/parity_test.py
  *   node --experimental-strip-types scripts/parity_test.mjs
@@ -53,12 +53,12 @@ const reference = JSON.parse(await readFile(referencePath, "utf8").catch(() => {
   process.exit(2);
 }));
 
-const mfccUrl = pathToFileURL(path.join(root, "src", "lib", "inference", "mfcc.ts")).href;
+const mfccUrl = pathToFileURL(path.join(root, "lib", "inference", "mfcc.ts")).href;
 let extractMfccMeanOverCoeffs;
 try {
   ({ extractMfccMeanOverCoeffs } = await import(mfccUrl));
 } catch (error) {
-  console.error("Could not import src/lib/inference/mfcc.ts");
+  console.error("Could not import lib/inference/mfcc.ts");
   console.error("Run: node --experimental-strip-types scripts/parity_test.mjs");
   console.error(error instanceof Error ? error.message : error);
   process.exit(2);
