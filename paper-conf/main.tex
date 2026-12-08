@@ -1,0 +1,358 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shadows}
+\input{metadata}
+
+\begin{document}
+
+\title{\PaperTitle}
+\author{\PaperAuthors}
+
+\maketitle
+
+\begin{abstract}
+Healthcare technology combines clinical knowledge, information systems, and
+engineering to deliver safer, accessible, and data-driven care. This paper
+examines how these ideas converge in \textit{MoodSense}, a voice-screening
+prototype that estimates emotion and low-mood indicators from short spoken
+answers collected through a web browser. Guided by the Healthcare Technology
+for Engineers syllabus, the paper maps the system onto five themes: national
+digital-health infrastructure and telemedicine, healthcare data management and
+digital epidemiology, technology-led care, regulation and cybersecurity, and
+future innovation. MoodSense uses mel-frequency cepstral coefficient features
+and Keras classifiers served by a local Python worker, behind a Next.js and
+Supabase application layer. Raw audio is held in access-controlled private
+storage under row-level security, while result summaries are sealed in the
+browser with PBKDF2-derived AES-256-GCM encryption so that predictions are
+never stored in plaintext. A functional run on a six-minute recording produced
+120 emotion-chunk predictions and three depression-indicator predictions,
+demonstrating the end-to-end pipeline without supporting any diagnostic claim.
+The study illustrates both the promise of low-cost, phone-based screening
+within digitally connected care and the clinical, legal, and quality-assurance
+work required before such tools can be deployed responsibly.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Healthcare technology, Ayushman Bharat Digital Mission, telemedicine, voice
+screening, MFCC, clinical decision support, health data security
+\end{IEEEkeywords}
+
+\section{Introduction}
+Healthcare technology is the application of engineering, computing, and
+information systems to the prevention, diagnosis, treatment, and monitoring of
+disease. Its value lies not in gadgets alone but in reorganising workflows:
+capturing reliable data at the point of care, moving information securely
+between professionals and institutions, supporting decisions, and extending
+specialist reach to underserved populations. In India this direction is
+institutionalised by the Ayushman Bharat Digital Mission (ABDM), the national
+programme building interoperable health records, a unique health account
+(ABHA), and registries for facilities and professionals \cite{ref1}. The
+Telemedicine Practice Guidelines (2020) similarly define legitimate remote
+consultation over text, audio, and video channels \cite{ref2}. Such frameworks
+are essential context for engineers: a technically accurate model can still
+fail if it cannot exchange data, respect consent, fit clinical workflow, or be
+maintained safely at scale.
+
+Basic terminology clarifies the design space. \textit{Structured data}
+include coded diagnoses, laboratory values, and prescriptions; \textit{unstructured
+data} include free text, images, and speech; \textit{real-time data} stream
+from monitors and wearables. Electronic health records (EHRs) assemble these
+into a longitudinal patient record, while patient-monitoring systems and
+clinical decision support systems (CDSS) act on them prospectively. Modern
+healthcare is therefore intrinsically interdisciplinary: clinicians define
+valid questions and acceptable risk, engineers build sensing, software, and
+communication infrastructure, and administrators, ethicists, and regulators
+set the conditions for safe adoption. Mental healthcare motivates this
+convergence. Specialist scarcity, stigma, and episodic clinic visits make
+low-cost, remote, non-invasive indicators attractive, and speech---recorded
+with an ordinary phone microphone---is among the richest accessible signals
+\cite{ref6}. MoodSense is presented in this spirit: a screening aid that
+structures a short spoken interaction, extracts acoustic features, and returns
+a user-visible summary for reflection and possible follow-up, explicitly not a
+diagnosis.
+
+Speech-based assessment has a substantial research lineage. Computational
+paralinguistics studies how voice conveys emotion and pathology; reviews of
+depression and suicide-risk assessment from speech report associations
+between acoustic changes---flattened pitch contour, reduced energy and
+articulation, longer pauses---and clinical state, while cautioning that acted
+corpora, small clinical samples, and recording conditions limit
+generalisation \cite{ref6,ref10}. MoodSense inherits both the opportunity and
+the caution: it reuses established MFCC features \cite{ref4,ref5} and
+transparent classifiers rather than opaque end-to-end models, so feature
+behaviour can be inspected, reproduced in another language ecosystem, and
+regression-tested with the parity gate described below.
+
+\section{Proposed System: MoodSense}
+MoodSense is a web application for voice-based emotion and low-mood
+screening. A signed-in user answers a fixed set of prompts aloud; the browser
+records each answer, merges the clips into a single WAV file, and uploads it
+to private storage. The server route checks the session, retrieves the audio,
+and forwards the bytes to a local Python inference worker, which returns
+per-chunk emotion labels and a depression-indicator label. The browser then
+seals the result summary under a user passcode and stores only the sealed
+form. A dashboard lists past sessions, and a results page unlocks each
+summary with the passcode and renders emotion and depression-indicator
+trends as bar, pie, and line charts. Fig.~\ref{fig:architecture}
+summarises the flow, and Table~\ref{tab:mapping} maps the syllabus themes
+addressed in Section III to concrete system evidence.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, minimum width=7.2cm, minimum height=0.78cm, font=\footnotesize\bfseries, align=center, text=white},
+  arrow/.style={-{Latex[length=2mm]}, thick, draw=gray!50},
+  lab/.style={font=\scriptsize, align=center, text=gray!60!black}
+]
+\node[box, fill=blue!60!black, drop shadow] (ui) {Browser: record, merge WAV, seal results};
+\node[box, fill=orange!70!black, drop shadow, below=0.55cm of ui] (api) {Next.js /api/analyze: session check};
+\node[box, fill=teal!60!black, drop shadow, below=0.55cm of api] (infer) {Python worker: MFCC + Keras classifiers};
+\node[box, fill=green!50!black, drop shadow, below=0.55cm of infer] (db) {Supabase: RLS + private storage (sealed only)};
+\draw[arrow] (ui.south) -- node[left, lab] {WAV, HTTPS} (api.north);
+\draw[arrow] (api.south) -- node[left, lab] {bytes, loopback} (infer.north);
+\draw[arrow] (infer.south) -- node[left, lab] {labels} (ui.north);
+\draw[arrow] (api.south) -- node[right, lab] {ciphertext} (db.north);
+\end{tikzpicture}
+\caption{MoodSense architecture. Audio is access-controlled; predictions are
+stored only as browser-sealed ciphertext.}
+\label{fig:architecture}
+\end{figure}
+
+\subsection{Acoustic Feature Extraction and Classification}
+The worker resamples audio to 44.1\,kHz, computes mel-frequency cepstral
+coefficients (MFCCs) with librosa, and averages them over time, following the
+classical MFCC representation \cite{ref4,ref5}. The resulting fixed-length
+vectors (259 values for the emotion model and 10293 for the depression model,
+zero-padded or truncated as needed) feed two Keras classifiers with
+sklearn label encoders for eight emotion classes (angry, calm, disgust,
+fearful, happy, neutral, sad, surprised) and three depression-indicator
+classes (high, low, med). Speech carries affect-related information in pitch,
+energy, articulation, and timing, which is why acoustic models are a
+long-standing research direction for emotion and depression assessment
+\cite{ref6}. A JavaScript MFCC implementation and parity gate (Pearson
+$r \ge 0.99$ against the librosa reference) are retained as a portability
+check, but the deployed path uses the Python worker.
+
+\subsection{Privacy by Design}
+Three mechanisms separate access control from confidentiality. First,
+Supabase Auth and Postgres row-level security restrict each user's rows and
+audio objects to that user; a private storage bucket holds raw audio only
+under policy checks, and a scheduled cleanup deletes audio older than 30
+days. Second, result summaries are encrypted in the browser: a PBKDF2-derived
+key \cite{ref8} seals the payload with AES-256-GCM \cite{ref7} under a
+passcode that never leaves the device, so the database stores ciphertext,
+initialisation vector, and salt only. Third, the inference worker binds to
+loopback, stores nothing, and only transforms bytes sent by the authenticated
+server route. Predictions are therefore never persisted in plaintext, though
+raw audio remains an access-controlled (not encrypted) asset---a limitation
+discussed below.
+
+\begin{table}[htbp]
+\caption{Syllabus themes and MoodSense evidence.}
+\label{tab:mapping}
+\centering
+\footnotesize
+\begin{tabular}{p{0.7cm}p{3.1cm}p{3.4cm}}
+\hline
+Unit & Core themes & Evidence in this work \\
+\hline
+I & NDHM/ABDM, telemedicine, terminology, engineer roles & Browser-based pre-consultation screening; authenticated, standards-based tiers \\
+II & Data types, EHR, privacy, digital epidemiology, AI/ML & Voice (unstructured) $\rightarrow$ MFCC features $\rightarrow$ sealed summary; retention limits \\
+III & CDSS, ML/DL, monitoring, IoT, wearables, quality, smart hospitals & Screening support (not diagnosis); quality gates; integration-ready boundary \\
+IV & Legal/ethical/IP, cybersecurity, HTA and procurement & RLS, PBKDF2/AES-GCM sealing, loopback worker; non-diagnostic claims \\
+V & Simulation, 3D printing, AR/VR, robotics, future trends & Software-defined innovation path: multilingual, on-device, federated studies \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Discussion: Mapping to Healthcare Technology}
+\subsection{Unit I --- Digital Health Infrastructure and the Engineer's Role}
+ABDM-style infrastructure assumes records that are linkable, consent-based,
+and portable across providers \cite{ref1,ref3}. MoodSense is not ABDM-registered
+and stores no ABHA-linked record, but it follows the same architectural
+instincts: authenticated identity, standards-based interchange (WAV over
+HTTPS/JSON), facility-independent access from any browser, and separation of
+identity, storage, and compute tiers. As a telemedicine adjunct it fits the
+pre-consultation niche recognised by Indian telemedicine guidance
+\cite{ref2}: collecting a structured history (here, spoken answers) before a
+professional encounter. The engineer's responsibilities evident in the project
+are requirements elicitation with clinical stakeholders, human--computer
+interaction for stressed users, signal-processing correctness, secure-software
+engineering, and honest communication of uncertainty. None of these is
+substitutable by model accuracy alone.
+
+\subsection{Unit II --- Healthcare Data, EHRs, and Digital Epidemiology}
+Voice answers are unstructured, high-dimensional health data; MFCC
+averaging converts them into structured features, and chunk-level labels into
+a compact summary. An EHR would in turn link such summaries---with consent---to
+encounters, diagnoses, and outcomes, enabling longitudinal rather than
+one-shot screening \cite{ref1,ref3}. Digital epidemiology ordinarily tracks
+population signals (search, mobility, syndromic reports) to nowcast outbreaks;
+aggregated, consented screening trends could similarly flag rising distress
+after disasters or during pandemics, but only with governance that prevents
+re-identification and function creep. The central lesson is that AI/ML analysis
+is the last step of a data pipeline whose earlier steps---consent, provenance,
+labelling validity, and retention limits---determine whether outputs deserve
+trust.
+
+\subsection{Unit III --- Technology-Led Healthcare}
+MoodSense functions as a narrow CDSS: it organises inputs, computes
+indicators, and presents them for human interpretation, the support (not
+replacement) role established for decision-support systems \cite{ref9,ref10}.
+It does not diagnose, triage autonomously, or recommend treatment. Within
+patient monitoring, it complements wearables and Internet-of-Things devices:
+where wearables stream heart rate or activity, a phone microphone captures
+behavioural signals at near-zero marginal hardware cost, albeit episodically
+and with acoustic-environment noise. The asymmetry matters for system design:
+continuous physiological streams favour threshold and trend alarms, whereas
+episodic voice samples favour questionnaire-like encounters whose results are
+meaningful mainly as within-person trends over repeated sessions---exactly
+the dashboard view MoodSense provides. Fusing the two modalities, for example
+correlating sleep or activity disruption from a wearable with vocal change,
+is a natural extension, but it multiplies consent, synchronisation, and
+missing-data problems that must be engineered rather than assumed
+\cite{ref10}. Deep learning has advanced speech
+representations considerably \cite{ref10}, yet classical MFCC features remain
+useful baselines---computationally light, inspectable, and reproducible on
+modest hardware. Quality management in the prototype is exercised through
+automated production-build checks, an owner-versus-stranger RLS denial test,
+the MFCC parity gate, and strict handling of missing model artefacts at
+worker startup. A ``smart hospital'' would embed such a service behind its
+integration engine, identity provider, and audit logging; the standalone
+prototype deliberately keeps that boundary minimal and explicit.
+
+\subsection{Unit IV --- Regulation, Ethics, Cybersecurity, and Assessment}
+Health software that influences care attracts legal and ethical duties
+proportional to its claims. A screening aid must avoid diagnostic language,
+route users to professional help, and guard against false reassurance or
+alarm; in regulated markets, decision-support software is assessed by the
+criticality of its inputs and outputs \cite{ref12}. India's Digital Personal
+Data Protection Act (2023) adds consent, purpose-limitation, and breach
+duties for personal data such as voice recordings \cite{ref11}. The prototype
+responds with data minimisation (30-day audio retention), purpose-bound
+encryption of results, authenticated access, and loopback-only inference, and
+it leaves intellectual-property questions---dataset licences, model weights,
+and label-encoder provenance---documented rather than assumed. Health
+technology assessment would further ask procurement questions: total cost per
+screen, false-positive burden on scarce clinicians, equity across languages
+and devices, and degradation in noisy homes. Cybersecurity is continuous:
+dependency patching, secrets handling, and abuse monitoring matter as much as
+the headline encryption.
+
+\subsection{Unit V --- Innovation and Future Trends}
+Simulation and organ modelling, 3D printing and tissue engineering, AR/VR
+surgical assistance, and medical robotics illustrate innovation that is
+embodied and procedural \cite{ref3,ref10}. A voice-screening service sits at
+the opposite, software-defined end of the same trend: capability improves by
+updating models and pipelines rather than hardware. Simulation-based training
+for surgeons, patient-specific 3D-printed anatomical models, immersive AR/VR
+rehearsal, and robot-assisted procedures all share a pattern with MoodSense
+despite their different substrates: a physical or human process is measured,
+modelled, and returned to the clinician as actionable feedback, with safety
+evidence demanded in proportion to autonomy \cite{ref3,ref10}. Recognising
+that shared pattern helps engineers transfer assurance practices---bench
+tests, human-factors evaluation, failure-mode analysis---across device and
+software innovations alike. Credible next steps are
+multilingual evaluation, speaker- and channel-robust features, calibrated
+uncertainty, on-device inference to avoid uploading raw audio, and prospective
+studies against clinician assessment. Federated learning across hospitals
+could enlarge training diversity without centralising voice---provided consent
+and audit frameworks mature with it.
+
+\section{Results and Limitations}
+Table~\ref{tab:eval} reports a functional end-to-end run on a single
+six-minute recording. The pipeline segmented the audio, classified 120
+emotion chunks spread over four of the eight classes, and produced three
+depression-indicator chunks, all labelled low. This demonstrates plumbing---recording,
+merge, upload, inference, sealing, and charting---not clinical validity: there
+is no ground truth, no demographic breakdown, and no comparison against
+clinician or questionnaire assessment. Known risks include acted-versus-spontaneous
+speech mismatch in training corpora, language and accent bias, microphone and
+room variability, and the weak construct validity of mapping chunk-level
+acoustics to depression categories. Two engineering limitations deserve emphasis. First, raw audio is protected
+by access control and retention limits but is not end-to-end encrypted before
+upload, so confidentiality against a storage operator is weaker than for
+sealed results; encrypting audio in the browser until the worker is trusted
+would require a key-distribution design the prototype intentionally avoids.
+Second, inference depends on a locally hosted worker and downloaded model
+artefacts, so availability, versioning, and artefact integrity must be
+managed as part of deployment. The system therefore must not be used for
+diagnosis, employment, insurance, or any high-stakes decision. Its defensible
+claim is narrower and still useful: a privacy-conscious, browser-accessible
+screening workflow can be built, tested for access control and feature parity,
+and integrated as a pre-consultation signal within digitally enabled care.
+
+\begin{table}[htbp]
+\caption{Functional run on one six-minute recording (not a clinical evaluation).}
+\label{tab:eval}
+\centering
+\footnotesize
+\begin{tabular}{lccc}
+\hline
+Task & Classes & Chunks & Most frequent \\
+\hline
+Emotion & 8 & 120 & disgust: 49 ($41\%$) \\
+Depression indicator & 3 & 3 & low: 3 ($100\%$) \\
+\hline
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+MoodSense shows how healthcare technology education translates into a working
+system: national digital-health infrastructure motivates interoperable,
+consent-aware design; telemedicine defines a legitimate pre-consultation
+role; unstructured voice becomes structured evidence through MFCC features
+and learned classifiers; and regulation, cybersecurity, and quality assurance
+bound what may responsibly be claimed. The prototype's contribution is
+architectural and educational---an end-to-end, privacy-preserving screening
+pipeline delivered through channels patients already own. Its clinical
+contribution remains unproven and should stay that way until prospective,
+ethically approved validation against professional assessment is completed.
+For engineers, that boundary is not a caveat to the work; it is the work.
+
+\begin{thebibliography}{20}
+
+\bibitem{ref1}
+National Health Authority, ``Ayushman Bharat Digital Mission,'' Govt.\ of India. [Online]. Available: https://abdm.gov.in
+
+\bibitem{ref2}
+Ministry of Health and Family Welfare, ``Telemedicine Practice Guidelines,'' Govt.\ of India, 2020.
+
+\bibitem{ref3}
+World Health Organization, \textit{Global Strategy on Digital Health 2020--2025}, Geneva: WHO, 2021.
+
+\bibitem{ref4}
+S.~B. Davis and P.~Mermelstein, ``Comparison of parametric representations for monosyllabic word recognition in continuously spoken sentences,'' \textit{IEEE Trans.\ Acoust., Speech, Signal Process.}, vol.~28, no.~4, pp.~357--366, 1980.
+
+\bibitem{ref5}
+B.~McFee \textit{et al.}, ``librosa: Audio and music signal analysis in Python,'' in \textit{Proc.\ SciPy}, 2015.
+
+\bibitem{ref6}
+N.~Cummins \textit{et al.}, ``A review of depression and suicide risk assessment using speech analysis,'' \textit{Speech Communication}, vol.~66, pp.~1--22, 2015.
+
+\bibitem{ref7}
+National Institute of Standards and Technology, ``Recommendation for Block Cipher Modes of Operation: Galois/Counter Mode (GCM) and GMAC,'' NIST SP 800-38D, 2007.
+
+\bibitem{ref8}
+National Institute of Standards and Technology, ``Recommendation for Password-Based Key Derivation Part 1: Storage Applications,'' NIST SP 800-132, 2010.
+
+\bibitem{ref9}
+K.~Kawamoto \textit{et al.}, ``Improving clinical practice using clinical decision support systems: A systematic review of trials to identify features critical to success,'' \textit{BMJ}, vol.~330, p.~765, 2005.
+
+\bibitem{ref10}
+E.~J. Topol, ``High-performance medicine: The convergence of human and artificial intelligence,'' \textit{Nature Medicine}, vol.~25, pp.~44--56, 2019.
+
+\bibitem{ref11}
+Government of India, ``The Digital Personal Data Protection Act,'' 2023.
+
+\bibitem{ref12}
+U.S.\ Food and Drug Administration, ``Clinical Decision Support Software: Guidance for Industry and Food and Drug Administration Staff,'' 2022.
+
+\end{thebibliography}
+
+\end{document}
