@@ -1,0 +1,70 @@
+% ============================================================
+% CHAPTER 3: IMPLEMENTATION AND SECURITY DESIGN
+% ============================================================
+
+\chapter{Implementation and Security Design}
+
+% ------------------------------------------------------------
+\section{Project Structure}
+% ------------------------------------------------------------
+
+\begin{verbatim}
+app/          pages: /, /login, /register, /dashboard,
+              /test, /result/[testId]; api/analyze/route.ts
+components/   AuthForm, Nav, QuestionFlow, Recorder,
+              TestSession, UnlockResults, charts/
+lib/          questions.ts (42 prompts); audio/ (wav, merge);
+              crypto/ (pbkdf2, seal, unlock); inference/
+              (mfcc port, labels); supabase/ (client/server/admin)
+infer/app.py  FastAPI worker: MFCC + Keras, loopback :8001
+Model/        emotion.keras, depression.keras, lb-*.sav
+supabase/     migrations 0001-0003; functions/cron-cleanup
+scripts/      rls_test.mjs, parity_test.*, run_models.py
+proxy.ts      route-protection middleware
+\end{verbatim}
+
+% ------------------------------------------------------------
+\section{Recording, Inference, and Sealing Code Paths}
+% ------------------------------------------------------------
+
+\textbf{Recording.} Each prompt from \texttt{lib/questions.ts} (e.g. ``how are you doing today'', ``What do you do to relax?'') is captured with the MediaRecorder API (start/stop, playback, timer); blobs are kept in a map keyed by question index. Submission requires passcode $\ge$8 characters and $\ge$1 answer, merges clips to WAV with progress reporting, uploads, and calls analysis.
+
+\textbf{Inference.} \texttt{infer/app.py} verifies the four \texttt{Model/} artefacts at startup, decodes WAV via pydub, splits 3-second emotion and 2-minute depression chunks into a temporary directory, computes time-averaged MFCCs with librosa (44.1\,kHz, 0.5\,s offset), pads/truncates to 259/10{,}293 values, and returns \texttt{argmax} labels via sklearn encoders. Emotion classes: angry, calm, disgust, fearful, happy, neutral, sad, surprised. Depression-indicator classes: high, low, med.
+
+\textbf{Server route.} \texttt{/api/analyze} (Node.js, 60\,s) resolves the SSR session (401 if anonymous), loads the owned test (404 if missing/foreign), downloads audio with the service client only after ownership is proven, POSTs bytes to the worker, and maps worker outage to an actionable 503. It stores nothing.
+
+\textbf{Sealing.} \texttt{lib/crypto/} uses only the Web Crypto API \cite{webcrypto}: PBKDF2-HMAC-SHA-256 with a fresh 16-byte salt and 150{,}000 iterations derives a non-extractable AES-256-GCM key \cite{nist132,nist38d}; a fresh 12-byte IV encrypts the JSON payload; only Base64 \texttt{\{ciphertext, iv, salt\}} reaches \texttt{result\_seals}. Unlock repeats derivation; wrong passcode or any tampering fails GCM authentication (``Invalid key'') and is audited. The passcode -- and therefore the key -- never leaves the browser; losing it permanently forfeits that summary, by design.
+
+% ------------------------------------------------------------
+\section{Access Control and Threat Analysis}
+% ------------------------------------------------------------
+
+Supabase Auth sessions (SSR cookies, guarded by \texttt{proxy.ts}) authenticate users. RLS owner-only policies cover \texttt{profiles}, \texttt{tests}, \texttt{predictions}, \texttt{result\_seals}, and \texttt{audit\_log} (seal/prediction policies join through \texttt{tests.user\_id}); the private \texttt{audio} bucket compares \texttt{auth.uid()} to the first path folder. The service role is confined to \texttt{/api/analyze} (post-ownership) and \texttt{cron-cleanup}, which purges audio after 30 days while seals persist; point-in-time recovery restores rows/seals but not deleted audio, as documented in \texttt{docs/restore-runbook.md}.
+
+\begin{table}[htbp]
+\centering
+\caption{Threats, mitigations, and residual risk.}
+\label{tab:threats}
+\begin{tabularx}{\textwidth}{p{0.26\textwidth} X p{0.24\textwidth}}
+\toprule
+\textbf{Threat} & \textbf{Mitigation} & \textbf{Residual risk} \\
+\midrule
+Breach exposes seals & Ciphertext/IV/salt only; PBKDF2 raises guessing cost $\sim$150k$\times$ & Weak passcodes still guessable offline \\
+Breach exposes metadata & RLS scoping; minimal columns & Test timing/counts leak activity \\
+Cross-user access & RLS everywhere; stranger-denial test script & Service-role misuse in server code \\
+Tampered/swapped seal & AES-GCM tag; fail-closed unlock + audit & None known for integrity \\
+Operator reads predictions & Browser sealing; operator holds no key & Operator sees that results exist \\
+Raw audio at rest & Private bucket + RLS + 30-day deletion & \textbf{Not end-to-end encrypted} \\
+Worker compromise & Loopback, stateless, temp files only & Host sees audio in transit \\
+Session theft & SSR cookies; passcode separate from login & Metadata/audio exposure via hijacked session \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ------------------------------------------------------------
+\section{Privacy and Compliance Position}
+% ------------------------------------------------------------
+
+Voice recordings tied to an account are personal data under India's Digital Personal Data Protection Act (2023) \cite{dpdp}, requiring consent, purpose limitation, safeguards, and breach duties. MoodSense responds with minimisation (record only answers, delete audio at 30 days), purpose-bound result encryption (a breach of \texttt{result\_seals} alone discloses no health inference), owner-only access, and unlock auditing. Equally, the system is not ABDM-registered, holds no ABHA record, is not a certified medical device, and must not be used for diagnosis, employment, insurance, or high-stakes decisions. Decision-support software is assessed by input/output criticality \cite{fda}; keeping MoodSense a ``screening aid for reflection'' is itself a control.
+
+Quality gates: \texttt{npm run rls-test} (owner-vs-stranger denial), the MFCC parity gate (JS port vs librosa, $r \ge 0.99$), \texttt{scripts/run\_models.py} offline evaluation, production build/lint, and worker \texttt{/health} liveness.

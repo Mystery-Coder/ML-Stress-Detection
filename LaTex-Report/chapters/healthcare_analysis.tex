@@ -1,0 +1,32 @@
+% ============================================================
+% CHAPTER 5: HEALTHCARE TECHNOLOGY ANALYSIS
+% ============================================================
+
+\chapter{Healthcare Technology Analysis}
+
+\begin{table}[htbp]
+\centering
+\caption{Syllabus themes and MoodSense evidence.}
+\label{tab:mapping}
+\begin{tabularx}{\textwidth}{p{0.07\textwidth} p{0.32\textwidth} X}
+\toprule
+\textbf{Unit} & \textbf{Core themes} & \textbf{Evidence in this work} \\
+\midrule
+I & NDHM/ABDM, telemedicine, terminology, engineer roles & Browser-based pre-consultation screening; authenticated, standards-based tiers \\
+II & Data types, EHR, privacy, digital epidemiology, AI/ML & Voice (unstructured) $\rightarrow$ MFCC $\rightarrow$ sealed summary; retention limits \\
+III & CDSS, ML/DL, monitoring, IoT, wearables, quality, smart hospitals & Screening support (not diagnosis); quality gates; integration-ready boundary \\
+IV & Legal/ethical/IP, cybersecurity, HTA and procurement & RLS, PBKDF2/AES-GCM sealing, loopback worker; non-diagnostic claims \\
+V & Simulation, 3D printing, AR/VR, robotics, future trends & Software-defined path: multilingual, on-device, federated studies \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Unit I --- infrastructure and the engineer's role.} ABDM-style infrastructure assumes linkable, consent-based, portable records \cite{abdm,who}. MoodSense is not ABDM-registered and holds no ABHA record, but follows the same instincts: authenticated identity, standards-based interchange (WAV over HTTPS/JSON), browser access independent of facility, and separated identity/storage/compute tiers. As a telemedicine adjunct it fits the pre-consultation niche of Indian telemedicine guidance \cite{telemedicine}: structured history-taking (spoken answers) before a professional encounter. The engineer's duties --- elicitation, interaction design for stressed users, signal correctness, secure software, honest uncertainty --- are not substitutable by accuracy alone.
+
+\textbf{Unit II --- data, EHRs, digital epidemiology.} Voice is unstructured, high-dimensional data; MFCCs structure it and chunk labels summarise it. An EHR would link such summaries, with consent, to encounters and outcomes for longitudinal screening \cite{abdm,who}. Aggregated consented trends could support digital-epidemiology nowcasting of population distress, but only under governance preventing re-identification and function creep. Lesson: ML is the last step of a pipeline whose consent, provenance, labelling validity, and retention steps decide whether outputs deserve trust.
+
+\textbf{Unit III --- technology-led care.} MoodSense is a narrow CDSS: it organises inputs, computes indicators, presents them for human interpretation --- support, not replacement \cite{kawamoto,topol} --- and never diagnoses or recommends treatment. It complements wearables/IoT: continuous physiological streams suit threshold alarms, whereas episodic voice suits questionnaire-like encounters meaningful mainly as within-person trends (Fig.~\ref{fig:dashboard-unlock}) \cite{topol}. Fusing modalities (e.g. wearable sleep disruption with vocal change) multiplies consent/synchronisation/missing-data problems that must be engineered. Classical MFCC remains a light, inspectable baseline beside deep models; quality is exercised via build checks, RLS denial tests, the parity gate, and fail-fast artefact handling. A smart hospital would embed the service behind its integration engine and audit logging.
+
+\textbf{Unit IV --- regulation, ethics, cybersecurity, assessment.} Duties scale with claims: no diagnostic language, professional-help routing, protection against false reassurance/alarm \cite{fda}; DPDP consent/purpose/breach duties for voice data \cite{dpdp} (met via minimisation, sealing, RLS, auditing --- Chapter 3). HTA additionally asks cost per screen, false-positive burden, language/device equity, and noisy-home degradation; cybersecurity (patching, secrets, abuse monitoring) is continuous, not a one-off cipher choice.
+
+\textbf{Unit V --- innovation.} Simulation, 3D printing, AR/VR, and robotics are embodied innovation \cite{who,topol}; voice screening is its software-defined counterpart, improving by model/pipeline updates. Both share a pattern --- measure a human/physical process, model it, return actionable feedback, with safety evidence proportional to autonomy --- so assurance practices (bench tests, human-factors, failure-mode analysis) transfer across substrates.

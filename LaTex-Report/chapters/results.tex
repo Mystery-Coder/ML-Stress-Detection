@@ -1,11 +1,97 @@
 % ============================================================
-% CHAPTER: RESULTS
+% CHAPTER 4: RESULTS AND TESTING
 % ============================================================
 
-\chapter{Results}
+\chapter{Results and Testing}
 
-We achieved notable results in predicting depression levels and emotions. For depression prediction, the model attained an overall accuracy of 78\%, with a macro average precision of 82\%, recall of 78\%, and an F1-score of 77\%. Class-wise performance indicates that Class 0 achieved a precision of 82\%, recall of 56\%, and F1-score of 67\%; Class 1 achieved 64\%, 100\%, and 78\%, respectively; and Class 2 achieved 100\%, 77\%, and 87\%.
+MoodSense was run end-to-end locally (Next.js on port 3000, Python worker on loopback port 8001, live Supabase project) and exercised with a real account. Screenshots below are captured from the running application.
 
-For emotion prediction, the overall accuracy was 77\%, with a macro average precision, recall, and F1-score of 77\% each. Individual emotion classes showed consistent performance, with precision values ranging from 69\% (neutral) to 83\% (disgust), and F1-scores ranging from 75\% (disgust) to 84\% (surprised). These results demonstrate the model's robustness in identifying both depression levels and emotional states effectively.
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/landing.png}
+        \caption{Landing page}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/login.png}
+        \caption{Sign-in (email/password only)}
+    \end{subfigure}
+    \caption{Entry screens. The landing page states the privacy posture up front: predictions are sealed in the browser.}
+    \label{fig:landing-login}
+\end{figure}
 
-The confusion matrix provides a detailed breakdown of the model's performance by showing the counts of true positives, true negatives, false positives, and false negatives for each class. It helps in understanding the types of errors the model makes, such as misclassifications between specific classes. By analyzing the confusion matrix, we can identify patterns in the model's predictions and focus on improving underperforming classes.
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/dashboard.png}
+        \caption{History dashboard}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/unlock.png}
+        \caption{Unlock screen (fail-closed)}
+    \end{subfigure}
+    \caption{Dashboard with statistics and per-test status (left, captured with 8 sessions, 3 completed) and the passcode unlock screen (right): ``Wrong key or a tampered seal fails closed.''}
+    \label{fig:dashboard-unlock}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/test-passcode.png}
+        \caption{Results-key gate}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/recording.png}
+        \caption{Question 1 of 42}
+    \end{subfigure}
+    \caption{Recording flow: the passcode gate warns there is no recovery (left); the recorder tracks ``$n$ of 42 answers recorded'' (right).}
+    \label{fig:recording}
+\end{figure}
+
+\begin{figure}[htbp]
+    \centering
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/results-top.png}
+        \caption{Count cards and frequency chart}
+    \end{subfigure}
+    \hfill
+    \begin{subfigure}{0.48\textwidth}
+        \centering
+        \includegraphics[width=\textwidth]{media/results-charts.png}
+        \caption{Transition lines and distribution}
+    \end{subfigure}
+    \caption{Unlocked emotional-profile page for the six-minute functional evaluation session, decrypted locally from its sealed row. Cards match Table~\ref{tab:eval}: disgust 49, fearful 30, angry 27, happy 14; all depression chunks ``low''.}
+    \label{fig:results}
+\end{figure}
+
+% ------------------------------------------------------------
+\section{Functional Evaluation and Testing}
+% ------------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\caption{Functional run on one six-minute recording (\texttt{evaluation\_results.json}) --- plumbing evidence, not clinical validity (no ground truth, clinician comparison, or demographic breakdown).}
+\label{tab:eval}
+\begin{tabular}{lccc}
+\toprule
+\textbf{Task} & \textbf{Classes} & \textbf{Chunks} & \textbf{Most frequent} \\
+\midrule
+Emotion & 8 & 120 & disgust: 49 ($41\%$) \\
+Depression indicator & 3 & 3 & low: 3 ($100\%$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Verification observed on the running system: worker \texttt{GET /health} returned \texttt{"ok": true} with both models loaded; all routes served HTTP 200 and sign-in reached the dashboard; entering the passcode rendered the cards and all four charts (Fig.~\ref{fig:results}), confirming seal/unseal symmetry; wrong-passcode unlock fails closed with an audit event; \texttt{npm run rls-test} asserts stranger denial reads; the MFCC parity gate requires $r \ge 0.99$ (JS port vs librosa); production build passes and missing artefacts fail worker startup explicitly.
+
+Limitations: the single-recording emotion distribution skews to its dominant class --- acted-corpus models and one microphone/room do not establish clinical validity; raw audio is access-controlled, not end-to-end encrypted; and worker/artefact availability is an operational responsibility. The defensible claim is architectural: a privacy-conscious, browser-accessible screening workflow that keeps predictions sealed.

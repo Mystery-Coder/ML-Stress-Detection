@@ -1,0 +1,83 @@
+% ============================================================
+% CHAPTER 2: REQUIREMENTS, ARCHITECTURE AND DESIGN
+% ============================================================
+
+\chapter{Requirements, Architecture and Design}
+
+% ------------------------------------------------------------
+\section{Stakeholders and Functional Requirements}
+% ------------------------------------------------------------
+
+The primary stakeholder is the end user recording answers and revisiting results; secondary stakeholders are a clinician who may later review user-presented summaries, the operator maintaining Supabase/models/worker (who must not be able to read sealed results), and regulators/ethics reviewers assessing claims and duties under India's Digital Personal Data Protection Act (2023) \cite{dpdp}. The system shall:
+
+\begin{itemize}
+    \item \textbf{FR1 Auth:} authenticate by email/password only (Supabase Auth; no OAuth/magic links).
+    \item \textbf{FR2 Passcode gate:} require a results passcode ($\ge$8 characters) before recording; the passcode never leaves the browser.
+    \item \textbf{FR3 Recording:} present 42 prompts one at a time, record each answer in-browser with playback, and track progress.
+    \item \textbf{FR4 Merge/upload:} merge clips in prompt order into one WAV and upload to private storage under key \texttt{\{user\_id\}/\{test\_id\}/merged.wav}.
+    \item \textbf{FR5 Analysis:} verify session and test ownership in \texttt{/api/analyze}, fetch the WAV, and forward bytes to the inference worker; reject anonymous/foreign requests.
+    \item \textbf{FR6 Inference:} resample to 44.1\,kHz, compute MFCCs, return 3-second emotion labels (8 classes) and 2-minute depression-indicator labels (3 classes).
+    \item \textbf{FR7 Sealing:} encrypt the summary in-browser (PBKDF2 $\rightarrow$ AES-256-GCM) and store only ciphertext, IV, and salt.
+    \item \textbf{FR8 Dashboard/unlock:} list owned tests with status/statistics; on unlock, render count cards and charts, failing closed on a wrong passcode.
+    \item \textbf{FR9 Retention/audit:} delete audio older than 30 days automatically; log unlock attempts without passcodes or plaintext.
+\end{itemize}
+
+% ------------------------------------------------------------
+\section{Non-Functional Requirements and Constraints}
+% ------------------------------------------------------------
+
+Privacy by design (predictions never plaintext; private bucket + RLS; stateless loopback worker); confidentiality (per-result salt, 150{,}000-iteration PBKDF2 \cite{nist132}, non-extractable keys, AES-GCM integrity \cite{nist38d}); verifiable owner-only access; standard-browser usability with plain-language no-recovery warnings; portability (JavaScript MFCC checked against librosa, parity $r \ge 0.99$); operability (worker fails fast on missing artefacts, exposes \texttt{/health}); and honest claims (screening indicators, never diagnosis; audio disclosed as access-controlled, not end-to-end encrypted).
+
+Assumptions: recording quality depends on the user's microphone/room; the worker is operator-hosted and reached over loopback from the Next.js server; model artefacts are operator-managed files; users own passcode custody (no recovery by design); no ABHA/EHR linkage exists. Deployment needs: a modern browser device; Node.js for Next.js 16 (React 19/TypeScript/Tailwind); a Supabase project (Postgres+RLS, Auth, private \texttt{audio} bucket, cleanup function) with URL/publishable/secret keys in \texttt{.env.local}; and a Python 3.12 worker environment (FastAPI, Uvicorn, librosa, NumPy, scikit-learn, TensorFlow/Keras, pydub, soundfile).
+
+% ------------------------------------------------------------
+\section{Architecture}
+% ------------------------------------------------------------
+
+MoodSense separates identity/storage, computation, and output confidentiality (Fig.~\ref{fig:architecture}). The browser owns all plaintext-prediction handling: prompt UI (\texttt{QuestionFlow}), WAV merging, sealing, unlocking, and Recharts visualisation. The Next.js tier is deliberately thin --- pages plus one API route (\texttt{POST /api/analyze}) that checks session/ownership, downloads the WAV, forwards bytes to the worker, and returns labels, storing nothing itself. The FastAPI worker loads both Keras models and label encoders at startup (failing fast if artefacts are missing), splits audio into 3-second/2-minute chunks, computes time-averaged MFCCs (13 coefficients for emotion $\rightarrow$ 259-length vectors; 20 for depression $\rightarrow$ 10{,}293-length), classifies them, and keeps only request-scoped temporary files. Supabase provides Auth, Postgres, and storage under RLS.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners=3pt, minimum width=10.5cm, minimum height=0.8cm, font=\footnotesize\bfseries, align=center, text=white},
+  arrow/.style={-{Latex[length=2mm]}, thick, draw=gray!50},
+  lab/.style={font=\scriptsize, align=center, text=gray!60!black}
+]
+\node[box, fill=blue!60!black, drop shadow] (ui) {Browser: record answers, merge WAV, seal and unlock results};
+\node[box, fill=orange!70!black, drop shadow, below=0.6cm of ui] (api) {Next.js app + /api/analyze: session and ownership checks};
+\node[box, fill=teal!60!black, drop shadow, below=0.6cm of api] (infer) {Python worker (loopback): MFCC + Keras classifiers};
+\node[box, fill=green!50!black, drop shadow, below=0.6cm of infer] (db) {Supabase: Auth, Postgres + RLS, private audio bucket};
+\draw[arrow] (ui.south) -- node[left, lab] {WAV upload, HTTPS} (api.north);
+\draw[arrow] (api.south) -- node[left, lab] {audio bytes, loopback} (infer.north);
+\draw[arrow] (infer.south) -- node[right, lab] {sealed ciphertext only} (db.north);
+\draw[arrow] (api.west) -- ++(-0.9cm,0) |- node[above, lab] {fetch by testId} (db.west);
+\end{tikzpicture}
+\caption{MoodSense architecture. Audio is access-controlled; predictions are stored only as browser-sealed ciphertext.}
+\label{fig:architecture}
+\end{figure}
+
+% ------------------------------------------------------------
+\section{Data Model and Flow}
+% ------------------------------------------------------------
+
+\begin{table}[htbp]
+\centering
+\caption{Supabase data model (migrations 0001--0003).}
+\label{tab:schema}
+\begin{tabularx}{\textwidth}{p{0.24\textwidth} X}
+\toprule
+\textbf{Object} & \textbf{Purpose and key fields} \\
+\midrule
+\texttt{profiles} & One row per user, created by trigger on sign-up. \\
+\texttt{tests} & Session row: owner, status (\texttt{recording/processing/completed/error/purged}), \texttt{audio\_path}, timestamps. \\
+\texttt{predictions} & Schema-ready chunk labels with optional probabilities; live flow keeps labels only inside the sealed payload. \\
+\texttt{result\_seals} & Keyed by \texttt{test\_id}; stores \texttt{ciphertext}, \texttt{iv}, \texttt{salt} (Base64) and nothing else. \\
+\texttt{audit\_log} & Unlock attempt/success/denial events; never passcodes or plaintext. \\
+\texttt{audio} bucket & Private, 100\,MB limit; foldername policies enforce \texttt{\{user\_id\}/...} ownership. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Flow: sign in $\rightarrow$ set passcode (browser-only) $\rightarrow$ record 42 answers as in-memory blobs $\rightarrow$ create \texttt{tests} row, merge WAV, upload, mark \texttt{processing} $\rightarrow$ \texttt{/api/analyze} validates ownership, downloads WAV, calls loopback worker, returns labels $\rightarrow$ browser seals payload into \texttt{result\_seals}, test becomes \texttt{completed} $\rightarrow$ unlock re-derives the key locally, decrypts, audits, and charts. A scheduled \texttt{cron-cleanup} (every 15 minutes) deletes audio older than 30 days; seals persist.
+
+Alternatives rejected at this stage: browser-only TensorFlow.js inference (prototyped --- a converted model and JS MFCC port remain, parity-gated --- but librosa is the training reference); plaintext predictions behind RLS alone (RLS is policy, not confidentiality); and client-encrypted audio to the worker (needs a key-distribution design; deferred to future work).

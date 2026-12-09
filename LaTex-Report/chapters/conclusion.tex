@@ -1,15 +1,22 @@
 % ============================================================
-% CHAPTER: CONCLUSION
+% CHAPTER 6: CONCLUSION
 % ============================================================
 
 \chapter{Conclusion}
 
-This project demonstrates the significant potential of Artificial Intelligence in transforming mental health monitoring through the early detection of stress, depression, and emotional states using vocal and physical parameters. By utilizing advanced machine learning techniques and multimodal analysis, the system provides an efficient, non-invasive, and accessible approach for identifying mental health conditions at an early stage.
+MoodSense translates healthcare-technology education into a working system: digital-health infrastructure motivates consent-aware interoperable design; telemedicine defines a pre-consultation role; unstructured voice becomes structured evidence via MFCC features and classifiers; regulation, cybersecurity, and quality assurance bound what may be claimed. The contribution is architectural and educational --- browser recording $\rightarrow$ private storage $\rightarrow$ loopback MFCC/Keras inference $\rightarrow$ browser-sealed results $\rightarrow$ locally unlocked charts --- through devices patients already own.
 
-The successful implementation of emotion classification and depression detection models highlights the effectiveness of using vocal features such as pitch, tone, speech patterns, and pauses as reliable indicators of psychological well-being. The integration of a user-friendly interface further enhances usability by enabling real-time analysis and easy interaction with the system.
+Objectives evidenced: 42-prompt browser recording merged to WAV (Fig.~\ref{fig:recording}); 8-class emotion (259-length MFCC vectors) and 3-class depression-indicator (10{,}293-length) classification in a stateless worker; owner-only Supabase rows/objects with 30-day audio deletion; PBKDF2/AES-256-GCM sealing so predictions are never stored in plaintext and unlock fails closed; charts matching the six-minute functional run (disgust 49, fearful 30, angry 27, happy 14; depression ``low'' $\times$3); and an honest syllabus mapping (Chapter 5). The clinical contribution remains unproven until prospective, ethically approved validation against professional assessment. For engineers, that boundary is not a caveat to the work; it is the work.
 
-Beyond its technical success, this project presents strong entrepreneurial potential in the rapidly growing healthcare and wellness technology sector. The increasing demand for affordable, scalable, and intelligent mental health solutions creates substantial opportunities for commercialization in hospitals, corporate wellness programs, educational institutions, and personal healthcare applications.
+\section*{Future Work}
 
-From an Intellectual Property Rights perspective, the project also offers valuable opportunities for innovation protection through patents, copyrights, trademarks, and proprietary algorithms. These protections can strengthen market competitiveness and support long-term business growth.
+\begin{itemize}
+    \item \textbf{Clinical validation:} consented prospective studies against clinician/questionnaire ground truth, stratified by language and demographics.
+    \item \textbf{Private audio by construction:} on-device inference (retained TFJS + JS-MFCC parity path) or audio encrypted to the worker, removing operator-held raw voice.
+    \item \textbf{Robustness:} multilingual and channel-robust features, calibrated uncertainty, noisy-home handling.
+    \item \textbf{Integration:} consent-based standards export (ABDM-aligned) into EHR/telemedicine encounters behind institutional identity and audit.
+    \item \textbf{Longitudinal/multimodal trends:} fusing repeated voice sessions with wearable sleep/activity data, engineering consent and missing-data handling explicitly.
+    \item \textbf{Federated studies:} multi-hospital training diversity without centralising voice, as consent/audit frameworks mature.
+\end{itemize}
 
-Overall, this project represents a meaningful contribution at the intersection of Artificial Intelligence, healthcare, and entrepreneurship. By addressing a critical societal challenge with an innovative and scalable solution, it paves the way for future advancements in digital mental health and AI-driven healthcare systems.
+Overall, MoodSense is a reference implementation for privacy-preserving voice screening in technology-enabled healthcare --- showing both the promise of low-cost phone-based indicators and the clinical, legal, and quality-assurance work responsible deployment requires.
